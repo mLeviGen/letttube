@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'destination.dart';
+import 'motion.dart';
 
 class MobileShell extends StatelessWidget {
   const MobileShell({
@@ -19,6 +20,10 @@ class MobileShell extends StatelessWidget {
     return Scaffold(
       body: SafeArea(bottom: false, child: body),
       bottomNavigationBar: NavigationBar(
+        animationDuration: LettTubeMotion.durationOf(
+          context,
+          LettTubeMotion.normal,
+        ),
         selectedIndex: selected.index,
         labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
         onDestinationSelected: (index) => onSelected(Destination.values[index]),

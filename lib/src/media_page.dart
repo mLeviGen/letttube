@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:letttube_core/letttube_core.dart';
 
+import 'motion.dart';
+
 class MediaPage extends StatefulWidget {
   const MediaPage({required this.kind, super.key});
 
@@ -31,7 +33,7 @@ class _MediaPageState extends State<MediaPage> {
     } on FormatException {
       setState(() {
         _request = null;
-        _error = '����?�� ����� ��ᨫ���� � http:// ��� https://.';
+        _error = 'Введіть повне посилання з http:// або https://.';
       });
     }
   }
@@ -49,7 +51,7 @@ class _MediaPageState extends State<MediaPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          widget.kind == MediaKind.video ? '������ �?���' : '������ ���?�',
+          widget.kind == MediaKind.video ? 'ЗНАЙТИ ВІДЕО' : 'ЗНАЙТИ АУДІО',
           textAlign: TextAlign.center,
           style: theme.textTheme.titleLarge?.copyWith(
             color: theme.colorScheme.onSurface,
@@ -73,7 +75,7 @@ class _MediaPageState extends State<MediaPage> {
             }
           },
           decoration: InputDecoration(
-            hintText: '��ᨫ���� �� �?��� ��� ��?�',
+            hintText: 'Посилання на відео або аудіо',
             filled: true,
             fillColor: theme.colorScheme.surfaceContainerHighest,
             border: shape,
@@ -86,25 +88,37 @@ class _MediaPageState extends State<MediaPage> {
               vertical: 14,
             ),
             suffixIcon: IconButton(
-              tooltip: '��ॢ?�� ��ᨫ����',
+              tooltip: 'Перевірити посилання',
               onPressed: _submit,
               icon: const Icon(Icons.search),
             ),
           ),
         ),
-        if (request != null) ...[
-          const SizedBox(height: 18),
-          Semantics(
-            liveRegion: true,
-            child: ListTile(
-              leading: const Icon(Icons.link),
-              title: Text(request.source.label ?? request.url.host),
-              subtitle: const Text(
-                '��ᨫ���� �਩���. �����⠦���� � ������㯭�.',
-              ),
-            ),
+        AnimatedSwitcher(
+          duration: LettTubeMotion.durationOf(context, LettTubeMotion.normal),
+          switchInCurve: LettTubeMotion.curve,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) => SizeTransition(
+            alignment: Alignment.topCenter,
+            sizeFactor: animation,
+            child: FadeTransition(opacity: animation, child: child),
           ),
-        ],
+          child: request == null
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.only(top: 18),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: ListTile(
+                      leading: const Icon(Icons.link),
+                      title: Text(request.source.label ?? request.url.host),
+                      subtitle: const Text(
+                        'Посилання прийнято. Завантаження ще недоступне.',
+                      ),
+                    ),
+                  ),
+                ),
+        ),
       ],
     );
   }

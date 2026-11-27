@@ -3,6 +3,8 @@
 #include <dwmapi.h>
 #include <flutter_windows.h>
 
+#include <algorithm>
+
 #include "resource.h"
 
 namespace {
@@ -35,6 +37,21 @@ using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
 // scale factor
 int Scale(int source, double scale_factor) {
   return static_cast<int>(source * scale_factor);
+}
+
+void KeepCaptionVisible(HWND window) {
+  if (IsIconic(window) || IsZoomed(window)) {
+    return;
+  }
+  MONITORINFO monitor_info = {};
+  monitor_info.cbSize = sizeof(monitor_info);
+  const HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+  RECT bounds;
+  if (GetMonitorInfo(monitor, &monitor_info) && GetWindowRect(window, &bounds) &&
+      bounds.top < monitor_info.rcWork.top) {
+    SetWindowPos(window, nullptr, bounds.left, monitor_info.rcWork.top, 0, 0,
+                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+  }
 }
 
 // Dynamically loads the |EnableNonClientDpiScaling| from the User32 module.
@@ -121,23 +138,35 @@ Win32Window::~Win32Window() {
 }
 
 bool Win32Window::Create(const std::wstring& title,
-                         const Point& origin,
                          const Size& size) {
   Destroy();
 
   const wchar_t* window_class =
       WindowClassRegistrar::GetInstance()->GetWindowClass();
 
-  const POINT target_point = {static_cast<LONG>(origin.x),
-                              static_cast<LONG>(origin.y)};
-  HMONITOR monitor = MonitorFromPoint(target_point, MONITOR_DEFAULTTONEAREST);
-  UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
-  double scale_factor = dpi / 96.0;
+  POINT cursor = {};
+  GetCursorPos(&cursor);
+  const HMONITOR monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY);
+  const double scale_factor = FlutterDesktopGetDpiForMonitor(monitor) / 96.0;
+  int width = Scale(size.width, scale_factor);
+  int height = Scale(size.height, scale_factor);
+  int x = CW_USEDEFAULT;
+  int y = CW_USEDEFAULT;
+  MONITORINFO monitor_info = {};
+  monitor_info.cbSize = sizeof(monitor_info);
+  if (GetMonitorInfo(monitor, &monitor_info)) {
+    const RECT& area = monitor_info.rcWork;
+    const int work_width = area.right - area.left;
+    const int work_height = area.bottom - area.top;
+    width = std::min(width, work_width);
+    height = std::min(height, work_height);
+    x = area.left + (work_width - width) / 2;
+    y = area.top + (work_height - height) / 2;
+  }
 
   HWND window = CreateWindow(
       window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
-      Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
-      Scale(size.width, scale_factor), Scale(size.height, scale_factor),
+      x, y, width, height,
       nullptr, nullptr, GetModuleHandle(nullptr), this);
 
   if (!window) {
@@ -212,6 +241,14 @@ Win32Window::MessageHandler(HWND hwnd,
         SetFocus(child_content_);
       }
       return 0;
+    case WM_EXITSIZEMOVE:
+      KeepCaptionVisible(hwnd);
+      return 0;
+    case WM_SETTINGCHANGE:
+      if (wparam == SPI_SETWORKAREA) {
+        KeepCaptionVisible(hwnd);
+      }
+      break;
 
     case WM_DWMCOLORIZATIONCOLORCHANGED:
       UpdateTheme(hwnd);

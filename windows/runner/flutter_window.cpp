@@ -1,8 +1,19 @@
 #include "flutter_window.h"
 
+#include <dwmapi.h>
+#include <flutter/standard_method_codec.h>
+
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+
+COLORREF ToColorRef(int32_t rgb) {
+  return RGB((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff);
+}
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -27,6 +38,40 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
+  window_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "letttube/window",
+          &flutter::StandardMethodCodec::GetInstance());
+  window_channel_->SetMethodCallHandler(
+      [this](const auto& call, auto result) {
+        if (call.method_name() != "setCaptionColors") {
+          result->NotImplemented();
+          return;
+        }
+        const auto* args =
+            std::get_if<flutter::EncodableList>(call.arguments());
+        if (args == nullptr || args->size() != 3 ||
+            !std::holds_alternative<int32_t>((*args)[0]) ||
+            !std::holds_alternative<int32_t>((*args)[1]) ||
+            !std::holds_alternative<bool>((*args)[2])) {
+          result->Error("invalid_arguments", "Expected RGB colors and dark mode.");
+          return;
+        }
+        const COLORREF background = ToColorRef(std::get<int32_t>((*args)[0]));
+        const COLORREF foreground = ToColorRef(std::get<int32_t>((*args)[1]));
+        const BOOL dark = std::get<bool>((*args)[2]);
+        const HWND window = GetHandle();
+        DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark,
+                              sizeof(dark));
+        DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &background,
+                              sizeof(background));
+        DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &background,
+                              sizeof(background));
+        DwmSetWindowAttribute(window, DWMWA_TEXT_COLOR, &foreground,
+                              sizeof(foreground));
+        result->Success();
+      });
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });
@@ -40,9 +85,11 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
-  if (flutter_controller_) {
-    flutter_controller_ = nullptr;
+  if (window_channel_) {
+    window_channel_->SetMethodCallHandler(nullptr);
+    window_channel_.reset();
   }
+  flutter_controller_.reset();
 
   Win32Window::OnDestroy();
 }
