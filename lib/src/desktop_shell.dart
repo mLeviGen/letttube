@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'destination.dart';
 import 'motion.dart';
+import 'theme.dart';
 
 class DesktopShell extends StatelessWidget {
   const DesktopShell({
@@ -21,9 +22,12 @@ class DesktopShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final accent = lettTubeAccent(theme.brightness, selected);
     final duration = LettTubeMotion.durationOf(context, LettTubeMotion.normal);
     return Scaffold(
+      backgroundColor: Colors.transparent,
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) => Row(
@@ -44,9 +48,11 @@ class DesktopShell extends StatelessWidget {
                           height: _itemHeight,
                           duration: duration,
                           curve: LettTubeMotion.curve,
-                          child: DecoratedBox(
+                          child: AnimatedContainer(
+                            duration: duration,
+                            curve: LettTubeMotion.curve,
                             decoration: BoxDecoration(
-                              color: colors.secondaryContainer,
+                              color: lettTubeAccentWash(colors.surface, accent),
                               borderRadius: BorderRadius.circular(18),
                             ),
                           ),
@@ -66,7 +72,9 @@ class DesktopShell extends StatelessWidget {
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(18),
                                     ),
-                                    foregroundColor: colors.onSurface,
+                                    foregroundColor: selected == destination
+                                        ? accent
+                                        : colors.onSurfaceVariant,
                                   ),
                                   onPressed: () => onSelected(destination),
                                 ),

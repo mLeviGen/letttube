@@ -1,23 +1,40 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'destination.dart';
+
+Color lettTubeAccent(Brightness brightness, Destination destination) {
+  final dark = brightness == Brightness.dark;
+  return switch (destination) {
+    Destination.video => Color(dark ? 0xffc7b5ff : 0xff6142a6),
+    Destination.audio => Color(dark ? 0xff9ce5c5 : 0xff22694f),
+    Destination.library ||
+    Destination.settings => Color(dark ? 0xffd0c8db : 0xff57505f),
+  };
+}
+
+Color lettTubeAccentWash(Color surface, Color accent, {double opacity = .16}) =>
+    Color.alphaBlend(accent.withValues(alpha: opacity), surface);
+
 ThemeData lettTubeTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
-  final background = Color(dark ? 0xff333137 : 0xffd4d1db);
-  final surface = Color(dark ? 0xff2d2b31 : 0xffc1bec7);
-  final field = Color(dark ? 0xff45424c : 0xffe4e0ed);
-  final foreground = Color(dark ? 0xffbfb6c9 : 0xff45424c);
+  final background = Color(dark ? 0xff19181c : 0xfff3eff6);
+  final surface = Color(dark ? 0xff242229 : 0xfffdfaff);
+  final field = Color(dark ? 0xff34313b : 0xffebe6f0);
+  final foreground = Color(dark ? 0xfff1ecf5 : 0xff211d28);
+  final foregroundMuted = Color(dark ? 0xffc2bacb : 0xff61586b);
+  final outline = Color(dark ? 0xff46404e : 0xffd9d0e0);
+  final accent = lettTubeAccent(brightness, Destination.video);
 
-  final scheme =
-      ColorScheme.fromSeed(
-        seedColor: foreground,
-        brightness: brightness,
-      ).copyWith(
+  final scheme = ColorScheme.fromSeed(seedColor: accent, brightness: brightness)
+      .copyWith(
         surface: surface,
+        surfaceContainerLow: surface,
         onSurface: foreground,
         surfaceContainerHighest: field,
-        onSurfaceVariant: foreground,
-        primary: foreground,
-        onPrimary: background,
+        onSurfaceVariant: foregroundMuted,
+        outlineVariant: outline,
+        primary: accent,
+        onPrimary: dark ? const Color(0xff21182f) : Colors.white,
         secondaryContainer: field,
         onSecondaryContainer: foreground,
       );
@@ -25,6 +42,14 @@ ThemeData lettTubeTheme(Brightness brightness) {
   return ThemeData(
     colorScheme: scheme,
     scaffoldBackgroundColor: background,
+    cardTheme: CardThemeData(
+      color: surface,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: outline),
+      ),
+    ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: surface,
       indicatorColor: field,

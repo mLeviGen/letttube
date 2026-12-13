@@ -1,4 +1,15 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+
+void lettTubeSelectionFeedback() {
+  if (defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS) {
+    unawaited(HapticFeedback.selectionClick());
+  }
+}
 
 class LettTubeMotion extends InheritedWidget {
   const LettTubeMotion({
