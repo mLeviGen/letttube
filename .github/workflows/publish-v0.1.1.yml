@@ -1,0 +1,90 @@
+name: Publish LettTube 0.1.1
+
+on:
+  push:
+    branches:
+      - release/v0.1.1
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.50.0'
+  SOURCE_COMMIT: 86eba66853745675277d75a96b5b5411604d128b
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_COMMIT }}
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build windows --release --no-pub
+      - shell: pwsh
+        run: |
+          $build = 'build/windows/x64/runner/Release'
+          if (!(Test-Path "$build/letttube.exe") -or !(Test-Path "$build/data/flutter_assets/shaders/tab_glow.frag")) {
+            throw 'Windows release output is incomplete'
+          }
+          Compress-Archive -Path "$build/*" -DestinationPath LettTube-0.1.1-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: LettTube-0.1.1-windows-x64.zip
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_COMMIT }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build apk --release --target-platform android-arm64 --no-pub
+      - run: |
+          cp build/app/outputs/flutter-apk/app-release.apk LettTube-0.1.1-android-arm64-test.apk
+          unzip -Z1 LettTube-0.1.1-android-arm64-test.apk | grep -Fx 'assets/flutter_assets/shaders/tab_glow.frag'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: LettTube-0.1.1-android-arm64-test.apk
+          if-no-files-found: error
+
+  publish:
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum LettTube-0.1.1-* > SHA256SUMS.txt
+          cat > release-notes.md <<'NOTES'
+          - The background glow now spans the window and fades smoothly into the base color. Video and audio retain their lilac and mint accents.
+          - Android has a LettTube launcher icon with adaptive icon support.
+          - Includes LettID sign-in, library sync, and media export.
+
+          On Windows, extract the full ZIP and use the dependencies listed in the README. The Android arm64 APK is test-signed. An existing APK with a different signature cannot be updated in place.
+          NOTES
+          gh release create v0.1.1 LettTube-0.1.1-* SHA256SUMS.txt \
+            -R "$GITHUB_REPOSITORY" --target "$SOURCE_COMMIT" \
+            --title 'LettTube 0.1.1' --notes-file release-notes.md
