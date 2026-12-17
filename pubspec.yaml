@@ -1,6 +1,6 @@
 name: letttube
 description: Desktop and mobile shell for preparing media download requests.
-version: 0.1.1+2
+version: 0.1.2+3
 publish_to: none
 
 environment:
@@ -11,7 +11,6 @@ dependencies:
     sdk: flutter
   material_ui: ^1.1.0
   flutter_secure_storage: ^10.3.4
-  mobile_scanner: ^7.5.0
   path_provider: ^2.1.6
   shared_preferences: ^2.5.6
   youtube_explode_dart: 3.1.0
@@ -27,5 +26,18 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/fonts/OFL-Nunito.txt
+  fonts:
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/Nunito-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Nunito-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Nunito-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Nunito-Bold.ttf
+          weight: 700
   shaders:
     - shaders/tab_glow.frag

@@ -1,7 +1,9 @@
 #include "win32_window.h"
 
+#include <commctrl.h>
 #include <dwmapi.h>
 #include <flutter_windows.h>
+#include <windowsx.h>
 
 #include <algorithm>
 
@@ -68,6 +70,35 @@ void EnableFullDpiSupportIfAvailable(HWND hwnd) {
     enable_non_client_dpi_scaling(hwnd);
   }
   FreeLibrary(user32_module);
+}
+
+
+constexpr UINT_PTR kChildHitTestSubclassId = 1;
+
+// Lets the resize border of the frameless window reach the parent window
+// instead of the Flutter view that covers the whole client area.
+LRESULT CALLBACK ChildHitTestSubclassProc(HWND hwnd, UINT message,
+                                          WPARAM wparam, LPARAM lparam,
+                                          UINT_PTR subclass_id,
+                                          DWORD_PTR /*ref_data*/) {
+  if (message == WM_NCHITTEST) {
+    HWND parent = GetParent(hwnd);
+    if (parent != nullptr && !IsZoomed(parent)) {
+      POINT pt{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+      RECT rc{};
+      if (GetWindowRect(parent, &rc)) {
+        HMONITOR monitor = MonitorFromWindow(parent, MONITOR_DEFAULTTONEAREST);
+        int border = Scale(6, FlutterDesktopGetDpiForMonitor(monitor) / 96.0);
+        if (pt.x < rc.left + border || pt.x >= rc.right - border ||
+            pt.y < rc.top + border || pt.y >= rc.bottom - border) {
+          return HTTRANSPARENT;
+        }
+      }
+    }
+  } else if (message == WM_NCDESTROY) {
+    RemoveWindowSubclass(hwnd, ChildHitTestSubclassProc, subclass_id);
+  }
+  return DefSubclassProc(hwnd, message, wparam, lparam);
 }
 
 }  // namespace
@@ -175,6 +206,14 @@ bool Win32Window::Create(const std::wstring& title,
 
   UpdateTheme(window);
 
+  // Frameless window with the DWM shadow and rounded corners; the caption is
+  // drawn in Flutter, like in LettList.
+  MARGINS margins{0, 0, 0, 1};
+  DwmExtendFrameIntoClientArea(window, &margins);
+  SetWindowPos(window, nullptr, 0, 0, 0, 0,
+               SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                   SWP_NOACTIVATE);
+
   return OnCreate();
 }
 
@@ -250,6 +289,54 @@ Win32Window::MessageHandler(HWND hwnd,
       }
       break;
 
+    case WM_NCCALCSIZE:
+      if (wparam == TRUE) {
+        auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
+        if (IsZoomed(hwnd)) {
+          HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+          MONITORINFO mi{sizeof(mi)};
+          if (GetMonitorInfo(monitor, &mi)) {
+            params->rgrc[0] = mi.rcWork;
+          }
+        }
+        return 0;
+      }
+      break;
+
+    case WM_NCHITTEST: {
+      LRESULT hit = DefWindowProc(hwnd, message, wparam, lparam);
+      if (hit != HTCLIENT) return hit;
+      if (!IsZoomed(hwnd)) {
+        POINT pt{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+        RECT rc{};
+        GetWindowRect(hwnd, &rc);
+        HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        int border = Scale(6, FlutterDesktopGetDpiForMonitor(monitor) / 96.0);
+        bool left = pt.x < rc.left + border;
+        bool right = pt.x >= rc.right - border;
+        bool top = pt.y < rc.top + border;
+        bool bottom = pt.y >= rc.bottom - border;
+        if (top && left) return HTTOPLEFT;
+        if (top && right) return HTTOPRIGHT;
+        if (bottom && left) return HTBOTTOMLEFT;
+        if (bottom && right) return HTBOTTOMRIGHT;
+        if (left) return HTLEFT;
+        if (right) return HTRIGHT;
+        if (top) return HTTOP;
+        if (bottom) return HTBOTTOM;
+      }
+      return HTCLIENT;
+    }
+
+    case WM_GETMINMAXINFO: {
+      auto* mmi = reinterpret_cast<MINMAXINFO*>(lparam);
+      HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+      double scale_factor = FlutterDesktopGetDpiForMonitor(monitor) / 96.0;
+      mmi->ptMinTrackSize.x = Scale(480, scale_factor);
+      mmi->ptMinTrackSize.y = Scale(420, scale_factor);
+      return 0;
+    }
+
     case WM_DWMCOLORIZATIONCOLORCHANGED:
       UpdateTheme(hwnd);
       return 0;
@@ -278,6 +365,8 @@ Win32Window* Win32Window::GetThisFromHandle(HWND const window) noexcept {
 void Win32Window::SetChildContent(HWND content) {
   child_content_ = content;
   SetParent(content, window_handle_);
+  SetWindowSubclass(content, ChildHitTestSubclassProc,
+                    kChildHitTestSubclassId, 0);
   RECT frame = GetClientArea();
 
   MoveWindow(content, frame.left, frame.top, frame.right - frame.left,

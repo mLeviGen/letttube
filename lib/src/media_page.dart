@@ -8,8 +8,10 @@ import 'android_downloader.dart';
 import 'desktop_downloader.dart';
 import 'destination.dart';
 import 'export_options.dart';
+import 'l10n.dart';
 import 'motion.dart';
 import 'theme.dart';
+import 'ui.dart';
 
 typedef ExportCompletion = Future<void> Function({
   required String displayName,
@@ -147,7 +149,7 @@ class MediaPageState extends State<MediaPage> {
       setState(() {
         _request = null;
         _lookingUpDuration = false;
-        _error = 'Введіть повне посилання з http:// або https://.';
+        _error = tr('Введіть повне посилання з http:// або https://.');
       });
     }
   }
@@ -223,12 +225,12 @@ class MediaPageState extends State<MediaPage> {
       );
     } on DownloadFailure catch (error) {
       if (mounted && widget.accountGeneration == accountGeneration) {
-        setState(() => _downloadError = error.message);
+        setState(() => _downloadError = tr(error.message));
       }
     } on Exception catch (error) {
       debugPrint('LettTube download failed: $error');
       if (mounted && widget.accountGeneration == accountGeneration) {
-        setState(() => _downloadError = 'Не вдалося завантажити файл.');
+        setState(() => _downloadError = tr('Не вдалося завантажити файл.'));
       }
     } finally {
       if (mounted) {
@@ -247,10 +249,8 @@ class MediaPageState extends State<MediaPage> {
     ValueChanged<T> onChanged,
   ) => DropdownButtonFormField<T>(
     initialValue: selected,
-    decoration: InputDecoration(
-      labelText: label,
-      border: const OutlineInputBorder(),
-    ),
+    decoration: InputDecoration(labelText: label),
+    borderRadius: BorderRadius.circular(14),
     isExpanded: true,
     items: [
       for (final entry in values.entries)
@@ -267,53 +267,93 @@ class MediaPageState extends State<MediaPage> {
     final duration = _duration;
     if (duration == null) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Text(
-          _lookingUpDuration
-              ? widget.androidDownloader == null
-                    ? 'Визначаємо тривалість…'
-                    : 'Завантажуємо джерело для визначення тривалості…'
-              : 'Тривалість невідома. Доступне завантаження без обрізки.',
+        padding: const EdgeInsets.all(kCardInset),
+        child: Row(
+          children: [
+            if (_lookingUpDuration) ...[
+              SizedBox.square(
+                dimension: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: context.lt.dim,
+                ),
+              ),
+              const SizedBox(width: 12),
+            ] else ...[
+              Icon(Icons.info_outline_rounded, color: context.lt.quiet),
+              const SizedBox(width: 12),
+            ],
+            Expanded(
+              child: Text(
+                _lookingUpDuration
+                    ? widget.androidDownloader == null
+                          ? tr('Визначаємо тривалість…')
+                          : tr(
+                              'Завантажуємо джерело для визначення тривалості…',
+                            )
+                    : tr(
+                        'Тривалість невідома. Доступне завантаження без обрізки.',
+                      ),
+                style: TextStyle(color: context.lt.dim),
+              ),
+            ),
+          ],
         ),
       );
     }
 
     final end = _trim.end ?? duration;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          spacing: 12,
-          children: [
-            const Text('Обрізка'),
-            Text('${_timestamp(_trim.start)} – ${_timestamp(end)}'),
-          ],
-        ),
-        RangeSlider(
-          key: const ValueKey('media-trim'),
-          max: duration.inMilliseconds.toDouble(),
-          values: RangeValues(
-            _trim.start.inMilliseconds.toDouble(),
-            end.inMilliseconds.toDouble(),
+    final lt = context.lt;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(kCardInset, 14, kCardInset, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 12,
+            children: [
+              Text(
+                '${_timestamp(_trim.start)} – ${_timestamp(end)}',
+                style: TextStyle(
+                  color: lt.ink,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              Text(
+                trOfDuration(_timestamp(duration)),
+                style: TextStyle(color: lt.dim),
+              ),
+            ],
           ),
-          semanticFormatterCallback: (value) =>
-              _timestamp(Duration(milliseconds: value.round())),
-          onChanged: _downloading
-              ? null
-              : (values) {
-                  final start = Duration(milliseconds: values.start.round());
-                  final finish = Duration(milliseconds: values.end.round());
-                  if (finish <= start) return;
-                  setState(() {
-                    _trim = MediaTrim(
-                      start: start,
-                      end: finish == duration ? null : finish,
-                    );
-                  });
-                },
-        ),
-      ],
+          const SizedBox(height: 4),
+          RangeSlider(
+            key: const ValueKey('media-trim'),
+            max: duration.inMilliseconds.toDouble(),
+            values: RangeValues(
+              _trim.start.inMilliseconds.toDouble(),
+              end.inMilliseconds.toDouble(),
+            ),
+            semanticFormatterCallback: (value) =>
+                _timestamp(Duration(milliseconds: value.round())),
+            onChanged: _downloading
+                ? null
+                : (values) {
+                    final start = Duration(milliseconds: values.start.round());
+                    final finish = Duration(milliseconds: values.end.round());
+                    if (finish <= start) return;
+                    setState(() {
+                      _trim = MediaTrim(
+                        start: start,
+                        end: finish == duration ? null : finish,
+                      );
+                    });
+                  },
+          ),
+        ],
+      ),
     );
   }
 
@@ -333,84 +373,91 @@ class MediaPageState extends State<MediaPage> {
 
   Widget _exportControls() {
     final video = widget.kind == MediaKind.video;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const gap = 12.0;
-        final width = constraints.maxWidth < 400
-            ? constraints.maxWidth
-            : (constraints.maxWidth - gap) / 2;
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: [
-            for (final control in [
-              _choice('Формат', _format, {
-                for (final item in ExportFormat.values.where(
-                  (item) => item.isVideo == video,
-                ))
-                  item: item.label,
-              }, (value) => _format = value),
-              if (video) ...[
-                _choice('Висота відео', _height, const {
-                  0: 'Як у джерелі',
-                  360: '360p',
-                  480: '480p',
-                  720: '720p',
-                  1080: '1080p',
-                  1440: '1440p',
-                  2160: '2160p',
-                }, (value) => _height = value),
-                _choice('Якість відео', _quality, {
-                  for (final item in VideoQuality.values) item: item.label,
-                }, (value) => _quality = value),
-                if (_quality == VideoQuality.bitrate)
-                  _choice('Бітрейт відео', _videoKbps, {
-                    for (final rate in [
-                      750,
-                      1500,
-                      2500,
-                      4000,
-                      6000,
-                      10000,
-                      16000,
-                    ])
-                      rate: '$rate кбіт/с',
-                  }, (value) => _videoKbps = value),
-              ],
-              if (!_mute && _format != ExportFormat.wav)
-                _choice('Бітрейт аудіо', _audioKbps, {
-                  for (final rate in [96, 128, 192, 256, 320])
-                    rate: '$rate кбіт/с',
-                }, (value) => _audioKbps = value),
-              if (video)
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Без звуку'),
-                  value: _mute,
-                  onChanged: _downloading
-                      ? null
-                      : (value) => setState(() => _mute = value),
-                ),
-            ])
-              SizedBox(width: width, child: control),
-          ],
-        );
-      },
+    return Padding(
+      padding: const EdgeInsets.all(kCardInset),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          const gap = 12.0;
+          final width = constraints.maxWidth < 400
+              ? constraints.maxWidth
+              : (constraints.maxWidth - gap) / 2;
+          return Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [
+              for (final control in [
+                _choice('Формат', _format, {
+                  for (final item in ExportFormat.values.where(
+                    (item) => item.isVideo == video,
+                  ))
+                    item: tr(item.label),
+                }, (value) => _format = value),
+                if (video) ...[
+                  _choice('Висота відео', _height, {
+                    0: tr('Як у джерелі'),
+                    360: '360p',
+                    480: '480p',
+                    720: '720p',
+                    1080: '1080p',
+                    1440: '1440p',
+                    2160: '2160p',
+                  }, (value) => _height = value),
+                  _choice('Якість відео', _quality, {
+                    for (final item in VideoQuality.values)
+                      item: tr(item.label),
+                  }, (value) => _quality = value),
+                  if (_quality == VideoQuality.bitrate)
+                    _choice('Бітрейт відео', _videoKbps, {
+                      for (final rate in [
+                        750,
+                        1500,
+                        2500,
+                        4000,
+                        6000,
+                        10000,
+                        16000,
+                      ])
+                        rate: trKbps(rate),
+                    }, (value) => _videoKbps = value),
+                ],
+                if (!_mute && _format != ExportFormat.wav)
+                  _choice('Бітрейт аудіо', _audioKbps, {
+                    for (final rate in [96, 128, 192, 256, 320])
+                      rate: trKbps(rate),
+                  }, (value) => _audioKbps = value),
+                if (video)
+                  SwitchListTile(
+                    contentPadding: const EdgeInsets.only(left: 4),
+                    title: const Text('Без звуку'),
+                    value: _mute,
+                    onChanged: _downloading
+                        ? null
+                        : (value) => setState(() => _mute = value),
+                  ),
+              ])
+                SizedBox(width: width, child: control),
+            ],
+          );
+        },
+      ),
     );
   }
 
   Widget _androidExportControls() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Text('Формат · ${_androidFormat.label}'),
+      ListTile(
+        leading: const Icon(Icons.movie_creation_outlined),
+        title: const Text('Формат'),
+        trailing: Text(
+          _androidFormat.label,
+          style: TextStyle(color: context.lt.ink, fontWeight: FontWeight.w700),
+        ),
+      ),
       if (widget.kind == MediaKind.video) ...[
-        if (_duration != null)
-          const Padding(
-            padding: EdgeInsets.only(top: 8),
-            child: Text('Початок обрізки визначається ключовим кадром.'),
-          ),
+        const Divider(indent: 56),
         SwitchListTile(
-          contentPadding: EdgeInsets.zero,
+          secondary: const Icon(Icons.volume_off_outlined),
           title: const Text('Без звуку'),
           value: _mute,
           onChanged: _downloading
@@ -434,8 +481,8 @@ class MediaPageState extends State<MediaPage> {
       if (mounted && widget.accountGeneration == accountGeneration) {
         setState(() {
           _downloadError = error is DownloadFailure
-              ? error.message
-              : 'Не вдалося відкрити файл.';
+              ? tr(error.message)
+              : tr('Не вдалося відкрити файл.');
         });
       }
     }
@@ -443,191 +490,262 @@ class MediaPageState extends State<MediaPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final lt = context.lt;
     final video = widget.kind == MediaKind.video;
     final accent = lettTubeAccent(
-      theme.brightness,
+      lt.brightness,
       video ? Destination.video : Destination.audio,
     );
     final request = _request;
     final saved = _savedFile;
     final downloadError = _downloadError;
-    final shape = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
-      borderSide: BorderSide.none,
-    );
+    final duration = LettTubeMotion.durationOf(context, LettTubeMotion.normal);
 
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              video ? 'ЗНАЙТИ ВІДЕО' : 'ЗНАЙТИ АУДІО',
-              style: theme.textTheme.titleLarge?.copyWith(
-                color: accent,
-                fontWeight: FontWeight.bold,
-                letterSpacing: .6,
-              ),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              key: const ValueKey('media-url'),
-              controller: _controller,
-              readOnly: _downloading,
-              keyboardType: TextInputType.url,
-              textInputAction: TextInputAction.search,
-              autocorrect: false,
-              onSubmitted: (_) {
-                if (!_downloading) _submit(provideFeedback: true);
-              },
-              onChanged: (_) {
-                if (_error != null || _request != null) {
-                  _clearStagedSource();
-                  setState(() {
-                    _error = null;
-                    _request = null;
-                    _lookingUpDuration = false;
-                    _savedFile = null;
-                    _downloadError = null;
-                  });
-                }
-              },
-              decoration: InputDecoration(
-                labelText: 'Посилання на відео або аудіо',
-                floatingLabelBehavior: FloatingLabelBehavior.always,
-                hintText: 'https://example.com/…',
-                filled: true,
-                fillColor: theme.colorScheme.surfaceContainerHighest,
-                border: shape,
-                focusedBorder: shape.copyWith(
-                  borderSide: BorderSide(color: accent),
-                ),
-                errorText: _error,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 14,
-                ),
-                suffixIcon: IconButton(
-                  tooltip: 'Перевірити посилання',
-                  onPressed: _downloading
-                      ? null
-                      : () => _submit(provideFeedback: true),
-                  icon: Icon(Icons.search, color: accent),
-                ),
-              ),
-            ),
-            AnimatedSwitcher(
-              duration: LettTubeMotion.durationOf(
-                context,
-                LettTubeMotion.normal,
-              ),
-              switchInCurve: LettTubeMotion.curve,
-              switchOutCurve: Curves.easeInCubic,
-              transitionBuilder: (child, animation) => SizeTransition(
-                alignment: Alignment.topCenter,
-                sizeFactor: animation,
-                child: FadeTransition(opacity: animation, child: child),
-              ),
-              child: request == null
-                  ? null
-                  : Padding(
-                      padding: const EdgeInsets.only(top: 18),
-                      child: Semantics(
-                        liveRegion: true,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.link, color: accent),
-                              title: Text(
-                                request.source.label ?? request.url.host,
-                              ),
-                              subtitle: saved != null
-                                  ? Text(saved.name)
-                                  : _canExport
-                                  ? null
-                                  : const Text(
-                                      'Завантаження доступне на Android і Windows.',
-                                    ),
-                            ),
-                            if (_canExport) ...[
-                              _trimSlider(),
-                              const SizedBox(height: 8),
-                              if (widget.androidDownloader == null)
-                                _exportControls()
-                              else
-                                _androidExportControls(),
-                              const SizedBox(height: 16),
-                            ],
-                            if (_downloading)
-                              const LinearProgressIndicator(
-                                semanticsLabel: 'Завантаження',
-                              ),
-                            if (downloadError != null)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 8,
-                                ),
-                                child: Text(
-                                  downloadError,
-                                  style: TextStyle(
-                                    color: theme.colorScheme.error,
-                                  ),
-                                ),
-                              ),
-                            Wrap(
-                              alignment: WrapAlignment.end,
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                if (widget.onOpenAudio case final openAudio?)
-                                  TextButton.icon(
-                                    onPressed: _lookingUpDuration
-                                        ? null
-                                        : () => openAudio(
-                                            AudioDraft(
-                                              request.url,
-                                              _trim,
-                                              _duration,
-                                            ),
-                                          ),
-                                    icon: const Icon(Icons.graphic_eq),
-                                    label: const Text('До аудіо'),
-                                  ),
-                                if (saved != null)
-                                  TextButton.icon(
-                                    onPressed: () => _showFile(saved),
-                                    icon: const Icon(Icons.folder_open),
-                                    label: const Text('Показати файл'),
-                                  ),
-                                if (_canExport)
-                                  FilledButton.icon(
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: accent,
-                                      foregroundColor:
-                                          theme.colorScheme.onPrimary,
-                                    ),
-                                    onPressed:
-                                        _downloading || _lookingUpDuration
-                                        ? null
-                                        : () => _download(request),
-                                    icon: const Icon(Icons.download),
-                                    label: const Text('Завантажити'),
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionLabel(
+          video ? tr('Знайти відео') : tr('Знайти аудіо'),
+          first: true,
+        ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(kCardInset),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  key: const ValueKey('media-url'),
+                  controller: _controller,
+                  readOnly: _downloading,
+                  keyboardType: TextInputType.url,
+                  textInputAction: TextInputAction.search,
+                  autocorrect: false,
+                  onSubmitted: (_) {
+                    if (!_downloading) _submit(provideFeedback: true);
+                  },
+                  onChanged: (_) {
+                    if (_error != null || _request != null) {
+                      _clearStagedSource();
+                      setState(() {
+                        _error = null;
+                        _request = null;
+                        _lookingUpDuration = false;
+                        _savedFile = null;
+                        _downloadError = null;
+                      });
+                    }
+                  },
+                  decoration: InputDecoration(
+                    hintText: tr('Вставте посилання на відео або аудіо'),
+                    prefixIcon: Icon(Icons.link_rounded, color: lt.quiet),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: BorderSide(color: accent, width: 1.5),
+                    ),
+                    errorText: _error,
+                    suffixIcon: Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: IconButton(
+                        tooltip: tr('Перевірити посилання'),
+                        onPressed: _downloading
+                            ? null
+                            : () => _submit(provideFeedback: true),
+                        icon: Icon(Icons.search_rounded, color: accent),
                       ),
                     ),
+                  ),
+                ),
+                AnimatedSwitcher(
+                  duration: duration,
+                  switchInCurve: LettTubeMotion.curve,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) => SizeTransition(
+                    alignment: Alignment.topCenter,
+                    sizeFactor: animation,
+                    child: FadeTransition(opacity: animation, child: child),
+                  ),
+                  child: request == null
+                      ? null
+                      : Padding(
+                          padding: const EdgeInsets.only(top: 14),
+                          child: _SourceRow(
+                            title: request.source.label ?? request.url.host,
+                            subtitle: saved != null
+                                ? saved.name
+                                : _canExport
+                                ? request.url.toString()
+                                : tr(
+                                    'Завантаження доступне на Android і Windows.',
+                                  ),
+                            accent: accent,
+                            done: saved != null,
+                          ),
+                        ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
-      ),
+        AnimatedSwitcher(
+          duration: duration,
+          switchInCurve: LettTubeMotion.curve,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) => SizeTransition(
+            alignment: Alignment.topCenter,
+            sizeFactor: animation,
+            child: FadeTransition(opacity: animation, child: child),
+          ),
+          child: request == null
+              ? null
+              : Semantics(
+                  liveRegion: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_canExport) ...[
+                        const SectionLabel('Фрагмент'),
+                        Card(child: _trimSlider()),
+                        const SectionLabel('Експорт'),
+                        Card(
+                          child: widget.androidDownloader == null
+                              ? _exportControls()
+                              : _androidExportControls(),
+                        ),
+                        if (widget.androidDownloader != null &&
+                            video &&
+                            _duration != null)
+                          SectionHint(
+                            tr('Початок обрізки визначається ключовим кадром.'),
+                          ),
+                      ],
+                      const SizedBox(height: 20),
+                      if (_downloading)
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            kTextInset,
+                            0,
+                            kTextInset,
+                            16,
+                          ),
+                          child: LinearProgressIndicator(
+                            minHeight: 6,
+                            semanticsLabel: tr('Завантаження'),
+                          ),
+                        ),
+                      if (downloadError != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            kTextInset,
+                            0,
+                            kTextInset,
+                            12,
+                          ),
+                          child: Text(
+                            downloadError,
+                            style: TextStyle(color: lt.error),
+                          ),
+                        ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (_canExport)
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: accent,
+                                foregroundColor: lt.darkInk,
+                              ),
+                              onPressed: _downloading || _lookingUpDuration
+                                  ? null
+                                  : () => _download(request),
+                              icon: const Icon(Icons.download_rounded),
+                              label: const Text('Завантажити'),
+                            ),
+                          if (saved != null)
+                            OutlinedButton.icon(
+                              onPressed: () => _showFile(saved),
+                              icon: const Icon(Icons.folder_open_rounded),
+                              label: const Text('Показати файл'),
+                            ),
+                          if (widget.onOpenAudio case final openAudio?)
+                            TextButton.icon(
+                              style: TextButton.styleFrom(
+                                foregroundColor: lt.audio,
+                              ),
+                              onPressed: _lookingUpDuration
+                                  ? null
+                                  : () => openAudio(
+                                      AudioDraft(request.url, _trim, _duration),
+                                    ),
+                              icon: const Icon(Icons.graphic_eq_rounded),
+                              label: const Text('До аудіо'),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SourceRow extends StatelessWidget {
+  const _SourceRow({
+    required this.title,
+    required this.subtitle,
+    required this.accent,
+    required this.done,
+  });
+
+  final String title;
+  final String subtitle;
+  final Color accent;
+  final bool done;
+
+  @override
+  Widget build(BuildContext context) {
+    final lt = context.lt;
+    return Row(
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: lettTubeAccentWash(lt.raised, accent, opacity: .2),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: SizedBox.square(
+            dimension: 40,
+            child: Icon(
+              done ? Icons.check_rounded : Icons.play_arrow_rounded,
+              color: accent,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  color: lt.ink,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: lt.dim, fontSize: 12.5),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

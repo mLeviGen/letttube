@@ -4,12 +4,33 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-void lettTubeSelectionFeedback() {
-  if (defaultTargetPlatform == TargetPlatform.android ||
-      defaultTargetPlatform == TargetPlatform.iOS) {
-    unawaited(HapticFeedback.selectionClick());
+/// Tap feedback on phones. The level is stored in settings, like LettList.
+class LettTubeHaptics {
+  LettTubeHaptics._();
+
+  static const levels = ['off', 'light', 'medium', 'strong'];
+
+  /// 'off' | 'light' | 'medium' | 'strong'
+  static String level = 'medium';
+
+  static String normalize(Object? value) =>
+      levels.contains(value) ? value! as String : 'medium';
+
+  static bool get supported =>
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+
+  static void tap() {
+    if (!supported || level == 'off') return;
+    unawaited(switch (level) {
+      'light' => HapticFeedback.lightImpact(),
+      'strong' => HapticFeedback.heavyImpact(),
+      _ => HapticFeedback.mediumImpact(),
+    });
   }
 }
+
+void lettTubeSelectionFeedback() => LettTubeHaptics.tap();
 
 class LettTubeMotion extends InheritedWidget {
   const LettTubeMotion({

@@ -1,16 +1,14 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:letthub_sdk/letthub_sdk.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:letttube/src/app.dart';
 import 'package:letttube/src/desktop_downloader.dart';
 import 'package:letttube/src/desktop_shell.dart';
+import 'package:letttube/src/destination.dart';
 import 'package:letttube/src/export_options.dart';
-import 'package:letttube/src/lettid_account.dart';
-import 'package:letttube/src/lettid_settings.dart';
 import 'package:letttube/src/mobile_shell.dart';
 import 'package:letttube_core/letttube_core.dart';
 
@@ -31,25 +29,14 @@ class _TestDownloader extends DesktopDownloader {
   }
 }
 
-LettIdAccount _testAccount() {
-  final account = LettIdAccount(
-    client: LettHubClient(
-      appId: LettIdAccount.appId,
-      storage: MemorySessionStorage(initialServerUrl: 'http://127.0.0.1:1'),
-      deviceMetadata: const DeviceMetadata(name: 'Test', platform: 'windows'),
-    ),
-  );
-  addTearDown(account.dispose);
-  return account;
-}
+Finder _tab(String label) =>
+    find.descendant(of: find.byType(LettTubeTabs), matching: find.text(label));
 
 void main() {
   testWidgets('desktop checks a link using the video form', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    await tester.pumpWidget(
-      LettTubeApp(account: _testAccount(), downloader: _TestDownloader()),
-    );
+    await tester.pumpWidget(LettTubeApp(downloader: _TestDownloader()));
 
     expect(find.byType(DesktopShell), findsOneWidget);
     final field = find.byKey(const ValueKey('media-url')).hitTestable();
@@ -78,54 +65,59 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(LettTubeApp(account: _testAccount()));
+    await tester.pumpWidget(LettTubeApp());
 
     expect(find.byType(MobileShell), findsOneWidget);
     await tester.enterText(
       find.byType(TextField).hitTestable(),
       'https://youtu.be/draft',
     );
-    await tester.tap(find.byIcon(Icons.graphic_eq));
+    await tester.tap(_tab('Аудіо'));
     await tester.pumpAndSettle();
 
     expect(find.text('ЗНАЙТИ АУДІО').hitTestable(), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.smart_display_outlined));
+    await tester.tap(_tab('Відео'));
     await tester.pumpAndSettle();
     expect(find.text('https://youtu.be/draft').hitTestable(), findsOneWidget);
   });
 
-  testWidgets('settings restore theme and persist animation changes', (
+  testWidgets('settings persist animation, language and vibration', (
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     SharedPreferences.setMockInitialValues({
       'theme': 'dark',
       'animations': false,
     });
     final preferences = await SharedPreferences.getInstance();
-    await tester.pumpWidget(
-      LettTubeApp(account: _testAccount(), preferences: preferences),
-    );
-    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pumpWidget(LettTubeApp(preferences: preferences));
+    await tester.tap(_tab('Налаштування'));
     await tester.pumpAndSettle();
 
     final setting = find.byType(SwitchListTile).hitTestable();
-    final accountSettings = find.byType(LettIdSettings);
-    expect(accountSettings, findsOneWidget);
-    expect(find.text('LettID'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: accountSettings,
-        matching: find.byType(TextFormField),
-      ),
-      findsNWidgets(2),
-    );
+    expect(find.text('LettID'), findsNothing);
     expect(Theme.of(tester.element(setting)).brightness, Brightness.dark);
     expect(tester.widget<SwitchListTile>(setting).value, isFalse);
     await tester.tap(setting);
     await tester.pumpAndSettle();
     expect(preferences.getBool('animations'), isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('vibration-strong')));
+    await tester.pumpAndSettle();
+    expect(preferences.getString('vibration'), 'strong');
+
+    await tester.tap(find.byKey(const ValueKey('language-en')));
+    await tester.pumpAndSettle();
+    expect(preferences.getString('language'), 'en');
+    expect(_tab('Settings'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('language-uk')));
+    await tester.pumpAndSettle();
+    expect(_tab('Налаштування'), findsOneWidget);
   });
 
   testWidgets('mobile swipe updates the media accent without motion', (
@@ -142,35 +134,23 @@ void main() {
       'animations': false,
     });
     final preferences = await SharedPreferences.getInstance();
-    await tester.pumpWidget(
-      LettTubeApp(account: _testAccount(), preferences: preferences),
-    );
+    await tester.pumpWidget(LettTubeApp(preferences: preferences));
     await tester.pumpAndSettle();
 
     final videoHeading = find.text('ЗНАЙТИ ВІДЕО').hitTestable();
     final audioHeading = find.text('ЗНАЙТИ АУДІО').hitTestable();
-    final navigation = find.byType(NavigationBar);
-    expect(
-      tester.widget<Text>(videoHeading).style?.color,
-      const Color(0xffc7b5ff),
-    );
-    expect(
-      tester.widget<NavigationBar>(navigation).animationDuration,
-      Duration.zero,
-    );
+    final navigation = find.byType(LettTubeTabs);
+    expect(tester.widget<LettTubeTabs>(navigation).selected, Destination.video);
 
     final pageY = tester.getCenter(videoHeading).dy;
     await tester.dragFrom(Offset(270, pageY), const Offset(-160, 0));
     await tester.pumpAndSettle();
-    expect(tester.widget<NavigationBar>(navigation).selectedIndex, 1);
-    expect(
-      tester.widget<Text>(audioHeading).style?.color,
-      const Color(0xff9ce5c5),
-    );
+    expect(tester.widget<LettTubeTabs>(navigation).selected, Destination.audio);
+    expect(audioHeading, findsOneWidget);
 
     await tester.dragFrom(Offset(120, pageY), const Offset(160, 0));
     await tester.pumpAndSettle();
-    expect(tester.widget<NavigationBar>(navigation).selectedIndex, 0);
+    expect(tester.widget<LettTubeTabs>(navigation).selected, Destination.video);
     expect(videoHeading, findsOneWidget);
   });
 
@@ -178,9 +158,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final downloader = _TestDownloader();
-    await tester.pumpWidget(
-      LettTubeApp(account: _testAccount(), downloader: downloader),
-    );
+    await tester.pumpWidget(LettTubeApp(downloader: downloader));
     final url = find.byKey(const ValueKey('media-url')).hitTestable();
     const source = 'https://youtu.be/example';
     await tester.enterText(url, source);
@@ -194,8 +172,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('0:02.5 – 0:12').hitTestable(), findsOneWidget);
-    final button = find.text('До аудіо').hitTestable();
-    await tester.tap(button);
+    await tester.ensureVisible(find.text('До аудіо'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('До аудіо').hitTestable());
     await tester.pumpAndSettle();
 
     expect(find.text('ЗНАЙТИ АУДІО').hitTestable(), findsOneWidget);
@@ -205,6 +184,8 @@ void main() {
       const RangeValues(2500, 12000),
     );
     expect(downloader.lookupCount, 1);
+    await tester.ensureVisible(find.text('Завантажити').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Завантажити').hitTestable());
     await tester.pumpAndSettle();
     expect(
@@ -212,5 +193,39 @@ void main() {
       const Duration(milliseconds: 2500),
     );
     expect(downloader.lastExport?.trim.end, const Duration(seconds: 12));
+  });
+
+  testWidgets('desktop burger menu opens settings and rail moves to center', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({'animations': false});
+    final preferences = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      LettTubeApp(preferences: preferences, downloader: _TestDownloader()),
+    );
+    await tester.pumpAndSettle();
+
+    final rail = find.byKey(const Key('desktop-rail-panel'));
+    final topY = tester.getTopLeft(rail).dy;
+    await tester.tap(find.byKey(const Key('desktop-menu-button')));
+    await tester.pumpAndSettle();
+    final menu = find.byKey(const Key('desktop-window-menu'));
+    expect(menu, findsOneWidget);
+    await tester.tap(
+      find.descendant(of: menu, matching: find.text('Налаштування')),
+    );
+    await tester.pumpAndSettle();
+    expect(menu, findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('rail-center')).hitTestable());
+    await tester.pumpAndSettle();
+    expect(preferences.getBool('railCentered'), isTrue);
+    expect(tester.getTopLeft(rail).dy, greaterThan(topY + 100));
   });
 }

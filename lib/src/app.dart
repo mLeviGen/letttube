@@ -2,73 +2,92 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:letthub_sdk/letthub_sdk.dart';
 import 'package:letttube_core/letttube_core.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'android_downloader.dart';
 import 'backdrop.dart';
-import 'desktop_shell.dart';
 import 'desktop_downloader.dart';
+import 'desktop_shell.dart';
 import 'destination.dart';
 import 'export_options.dart';
-import 'lettid_account.dart';
-import 'lettid_settings.dart';
+import 'l10n.dart';
 import 'library.dart';
 import 'media_page.dart';
 import 'mobile_shell.dart';
 import 'motion.dart';
+import 'settings_page.dart';
 import 'theme.dart';
+import 'ui.dart';
 import 'window_theme.dart';
 
 class LettTubeApp extends StatefulWidget {
   const LettTubeApp({
     this.preferences,
     this.downloader = const DesktopDownloader(),
-    this.account,
     super.key,
   });
 
   final SharedPreferences? preferences;
   final DesktopDownloader downloader;
-  final LettIdAccount? account;
 
   @override
   State<LettTubeApp> createState() => _LettTubeAppState();
 }
 
-class _LettTubeAppState extends State<LettTubeApp> with WidgetsBindingObserver {
+class _LettTubeAppState extends State<LettTubeApp> {
   static const _themeKey = 'theme';
   static const _animationsKey = 'animations';
+  static const _languageKey = 'language';
+  static const _vibrationKey = 'vibration';
+  static const _railCenteredKey = 'railCentered';
+  static const _downloadFolderKey = 'downloadFolder';
   final _messenger = GlobalKey<ScaffoldMessengerState>();
-  late final LettIdAccount _account;
-  late final bool _ownsAccount;
   final _androidDownloader = AndroidDownloader.isAvailable
       ? AndroidDownloader()
       : null;
   LettTubeLibraryStore? _library;
-  String? _accountId;
-  int _accountGeneration = 0;
 
   late ThemeMode _theme = ThemeMode.values.firstWhere(
     (mode) => mode.name == widget.preferences?.getString(_themeKey),
     orElse: () => ThemeMode.system,
   );
   late bool _animations = widget.preferences?.getBool(_animationsKey) ?? true;
+  late bool _railCentered =
+      widget.preferences?.getBool(_railCenteredKey) ?? false;
+  late String? _downloadFolder = widget.preferences?.getString(
+    _downloadFolderKey,
+  );
+
+  /// The downloader with the folder chosen in settings, if any.
+  DesktopDownloader get _downloader {
+    final folder = _downloadFolder;
+    final base = widget.downloader;
+    if (folder == null ||
+        folder.isEmpty ||
+        base.destination != null ||
+        base.runtimeType != DesktopDownloader) {
+      return base;
+    }
+    return DesktopDownloader(destination: Directory(folder));
+  }
 
   @override
   void initState() {
     super.initState();
-    _ownsAccount = widget.account == null;
-    _account = (widget.account ?? LettIdAccount())
-      ..addListener(_accountChanged);
+    LettTubeL10n.setMode(
+      LettTubeL10n.normalize(widget.preferences?.getString(_languageKey)),
+    );
+    LettTubeHaptics.level = LettTubeHaptics.normalize(
+      widget.preferences?.getString(_vibrationKey),
+    );
     final preferences = widget.preferences;
     if (preferences != null) {
       final library = LettTubeLibraryStore(
         preferences,
         downloadsDirectory: () async {
-          final downloader = widget.downloader;
+          final downloader = _downloader;
           if (downloader.destination == null &&
               (!DesktopDownloader.isAvailable ||
                   (Platform.environment['USERPROFILE'] ?? '').isEmpty)) {
@@ -76,63 +95,21 @@ class _LettTubeAppState extends State<LettTubeApp> with WidgetsBindingObserver {
           }
           return downloader.downloadDirectory;
         },
-        remoteForUser: (userId) {
-          if (_account.user?.id != userId ||
-              _account.busy ||
-              _account.client.currentTokens == null) {
-            return null;
-          }
-          return _LettHubLibraryRemote(_account, userId);
-        },
+        remoteForUser: (_) => null,
       );
       _library = library;
       unawaited(_runLibraryTask(library.initialize()));
     }
-    WidgetsBinding.instance.addObserver(this);
-    unawaited(_account.restore());
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_account.revalidate());
-  }
-
-  void _accountChanged() {
-    final userId = _account.user?.id;
-    final library = _library;
-    if (userId != _accountId) {
-      final downloader = _androidDownloader;
-      if (downloader != null) unawaited(downloader.clearStagedSource());
-      setState(() {
-        _accountId = userId;
-        _accountGeneration++;
-      });
-      if (library != null) {
-        unawaited(_runLibraryTask(library.attachAccount(userId)));
-      }
-    } else if (library != null &&
-        userId != null &&
-        !_account.busy &&
-        !_account.offline) {
-      unawaited(_runLibraryTask(library.sync()));
-    }
-  }
-
-  Future<void> _runLibraryTask(
-    Future<void> task, {
-    int? accountGeneration,
-  }) async {
+  Future<void> _runLibraryTask(Future<void> task) async {
     try {
       await task;
     } on Exception catch (error) {
       debugPrint('LettTube library operation failed: ${error.runtimeType}');
-      if (!mounted ||
-          (accountGeneration != null &&
-              accountGeneration != _accountGeneration)) {
-        return;
-      }
+      if (!mounted) return;
       _messenger.currentState?.showSnackBar(
-        const SnackBar(content: Text('Не вдалося оновити бібліотеку.')),
+        SnackBar(content: Text(tr('Не вдалося оновити бібліотеку.'))),
       );
     }
   }
@@ -140,30 +117,23 @@ class _LettTubeAppState extends State<LettTubeApp> with WidgetsBindingObserver {
   ExportCompletion? _startExport(MediaRequest request) {
     final library = _library;
     if (library == null) return null;
-    final userId = _account.user?.id;
-    final accountGeneration = _accountGeneration;
-    final attachGuest = library.canAttachGuestToFirstAccount;
     return ({required displayName, required location}) async {
       final dot = displayName.lastIndexOf('.');
       final title = dot > 0 ? displayName.substring(0, dot) : displayName;
       await _runLibraryTask(
         library.recordExport(
-          accountId: userId,
-          attachGuestToFirstAccount: attachGuest,
+          accountId: null,
+          attachGuestToFirstAccount: false,
           sourceUrl: request.url.toString(),
           title: title,
           localPath: location,
         ),
-        accountGeneration: accountGeneration,
       );
     };
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _account.removeListener(_accountChanged);
-    if (_ownsAccount) _account.dispose();
     final downloader = _androidDownloader;
     if (downloader != null) unawaited(downloader.dispose());
     _library?.dispose();
@@ -177,7 +147,36 @@ class _LettTubeAppState extends State<LettTubeApp> with WidgetsBindingObserver {
       debugPrint('Unable to save LettTube preferences: $error');
     }
     _messenger.currentState?.showSnackBar(
-      const SnackBar(content: Text('Не вдалося зберегти налаштування.')),
+      SnackBar(content: Text(tr('Не вдалося зберегти налаштування.'))),
+    );
+  }
+
+  void _setLanguage(String mode) {
+    LettTubeL10n.setMode(mode);
+    setState(() {});
+    LettTubeL10n.rebuildAll(context);
+    _save(widget.preferences?.setString(_languageKey, LettTubeL10n.mode));
+  }
+
+  void _setVibration(String level) {
+    setState(() => LettTubeHaptics.level = LettTubeHaptics.normalize(level));
+    LettTubeHaptics.tap();
+    _save(widget.preferences?.setString(_vibrationKey, LettTubeHaptics.level));
+  }
+
+  void _setRailCentered(bool centered) {
+    setState(() => _railCentered = centered);
+    _save(widget.preferences?.setBool(_railCenteredKey, centered));
+  }
+
+  void _setDownloadFolder(String? folder) {
+    setState(() => _downloadFolder = folder);
+    final preferences = widget.preferences;
+    if (preferences == null) return;
+    _save(
+      folder == null
+          ? preferences.remove(_downloadFolderKey)
+          : preferences.setString(_downloadFolderKey, folder),
     );
   }
 
@@ -201,10 +200,13 @@ class _LettTubeAppState extends State<LettTubeApp> with WidgetsBindingObserver {
             : content;
       },
       home: _Home(
-        downloader: widget.downloader,
+        downloader: _downloader,
+        defaultDownloadsFolder: const DesktopDownloader().downloadDirectory,
+        customDownloadsFolder: _downloadFolder != null,
+        onDownloadFolderChanged: _setDownloadFolder,
+        railCentered: _railCentered,
+        onRailCenteredChanged: _setRailCentered,
         androidDownloader: _androidDownloader,
-        account: _account,
-        accountGeneration: _accountGeneration,
         library: _library,
         onExportStarted: _startExport,
         theme: _theme,
@@ -217,82 +219,53 @@ class _LettTubeAppState extends State<LettTubeApp> with WidgetsBindingObserver {
           setState(() => _animations = enabled);
           _save(widget.preferences?.setBool(_animationsKey, enabled));
         },
+        language: LettTubeL10n.mode,
+        onLanguageChanged: _setLanguage,
+        vibration: LettTubeHaptics.level,
+        onVibrationChanged: _setVibration,
       ),
     );
   }
-}
-
-class _LettHubLibraryRemote implements LibraryRemote {
-  const _LettHubLibraryRemote(this.account, this.userId);
-
-  static const _document = 'library';
-  final LettIdAccount account;
-  final String userId;
-
-  @override
-  Future<LibraryRemoteDocument?> read() =>
-      account.withConfirmedSession(userId, (client) async {
-        try {
-          final result = await client.getDoc(_document);
-          final data = result.doc;
-          if (data is! Map<String, dynamic>) {
-            throw const FormatException('Invalid LettTube library document.');
-          }
-          return LibraryRemoteDocument(
-            etag: result.version.toString(),
-            data: data,
-          );
-        } on ApiException catch (error) {
-          if (error.statusCode == 404) return null;
-          rethrow;
-        }
-      });
-
-  @override
-  Future<LibraryRemoteDocument> write(
-    Map<String, dynamic> data, {
-    required String? expectedEtag,
-  }) => account.withConfirmedSession(userId, (client) async {
-    try {
-      final version = await client.putDoc(
-        name: _document,
-        doc: data,
-        ifMatchVersion: expectedEtag == null ? 0 : int.parse(expectedEtag),
-      );
-      return LibraryRemoteDocument(etag: version.toString(), data: data);
-    } on ApiException catch (error) {
-      if (error.statusCode == 409 || error.statusCode == 412) {
-        throw const LibraryConflict();
-      }
-      rethrow;
-    }
-  });
 }
 
 class _Home extends StatefulWidget {
   const _Home({
     required this.downloader,
     required this.androidDownloader,
-    required this.account,
-    required this.accountGeneration,
     required this.library,
     required this.onExportStarted,
     required this.theme,
     required this.animations,
     required this.onThemeChanged,
     required this.onAnimationsChanged,
+    required this.language,
+    required this.onLanguageChanged,
+    required this.vibration,
+    required this.onVibrationChanged,
+    required this.defaultDownloadsFolder,
+    required this.customDownloadsFolder,
+    required this.onDownloadFolderChanged,
+    required this.railCentered,
+    required this.onRailCenteredChanged,
   });
 
   final ThemeMode theme;
   final DesktopDownloader downloader;
   final AndroidDownloader? androidDownloader;
-  final LettIdAccount account;
-  final int accountGeneration;
   final LettTubeLibraryStore? library;
   final ExportCompletion? Function(MediaRequest request) onExportStarted;
   final bool animations;
   final ValueChanged<ThemeMode> onThemeChanged;
   final ValueChanged<bool> onAnimationsChanged;
+  final String language;
+  final ValueChanged<String> onLanguageChanged;
+  final String vibration;
+  final ValueChanged<String> onVibrationChanged;
+  final Directory defaultDownloadsFolder;
+  final bool customDownloadsFolder;
+  final ValueChanged<String?> onDownloadFolderChanged;
+  final bool railCentered;
+  final ValueChanged<bool> onRailCenteredChanged;
 
   @override
   State<_Home> createState() => _HomeState();
@@ -351,6 +324,12 @@ class _HomeState extends State<_Home> {
     final accent = lettTubeAccent(theme.brightness, _selected);
     final background = theme.scaffoldBackgroundColor;
     final library = widget.library;
+    final desktop = switch (defaultTargetPlatform) {
+      TargetPlatform.windows ||
+      TargetPlatform.macOS ||
+      TargetPlatform.linux => true,
+      _ => false,
+    };
     final pages = <Destination, Widget>{
       Destination.video: MediaPage(
         key: _videoPage,
@@ -358,7 +337,6 @@ class _HomeState extends State<_Home> {
         downloader: widget.downloader,
         androidDownloader: widget.androidDownloader,
         onOpenAudio: _openAudio,
-        accountGeneration: widget.accountGeneration,
         onExportStarted: widget.onExportStarted,
       ),
       Destination.audio: MediaPage(
@@ -366,45 +344,31 @@ class _HomeState extends State<_Home> {
         downloader: widget.downloader,
         androidDownloader: widget.androidDownloader,
         audioDraft: _audioDraft,
-        accountGeneration: widget.accountGeneration,
         onExportStarted: widget.onExportStarted,
       ),
       Destination.library: library == null
-          ? const Center(child: Text('Не вдалося завантажити бібліотеку.'))
+          ? SectionHint(tr('Не вдалося завантажити бібліотеку.'))
           : LettTubeLibraryPage(
               store: library,
               onOpenLink: _openLink,
               onOpenLocalFile: _openLocalFile,
             ),
-      Destination.settings: Column(
-        children: [
-          Text('НАЛАШТУВАННЯ', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 12),
-          ListTile(
-            title: const Text('Тема'),
-            trailing: DropdownButton<ThemeMode>(
-              value: widget.theme,
-              items: const [
-                DropdownMenuItem(
-                  value: ThemeMode.system,
-                  child: Text('Системна'),
-                ),
-                DropdownMenuItem(value: ThemeMode.light, child: Text('Світла')),
-                DropdownMenuItem(value: ThemeMode.dark, child: Text('Темна')),
-              ],
-              onChanged: (theme) {
-                if (theme != null) widget.onThemeChanged(theme);
-              },
-            ),
-          ),
-          SwitchListTile(
-            title: const Text('Анімації'),
-            value: widget.animations,
-            onChanged: widget.onAnimationsChanged,
-          ),
-          const Divider(),
-          LettIdSettings(account: widget.account),
-        ],
+      Destination.settings: LettTubeSettingsPage(
+        theme: widget.theme,
+        onThemeChanged: widget.onThemeChanged,
+        animations: widget.animations,
+        onAnimationsChanged: widget.onAnimationsChanged,
+        language: widget.language,
+        onLanguageChanged: widget.onLanguageChanged,
+        vibration: widget.vibration,
+        onVibrationChanged: widget.onVibrationChanged,
+        downloadsFolder: desktop && DesktopDownloader.isAvailable
+            ? widget.downloader.downloadDirectory
+            : null,
+        customDownloadsFolder: widget.customDownloadsFolder,
+        onDownloadFolderChanged: widget.onDownloadFolderChanged,
+        railCentered: desktop ? widget.railCentered : null,
+        onRailCenteredChanged: widget.onRailCenteredChanged,
       ),
     };
     final body = Stack(
@@ -436,27 +400,34 @@ class _HomeState extends State<_Home> {
                     curve: LettTubeMotion.curve,
                     child: TickerMode(
                       enabled: destination == _selected,
-                      child: Center(
-                        child: destination == Destination.library
-                            ? ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 540,
+                      // The scroll view spans the whole page so its
+                      // scrollbar sits at the right edge of the window.
+                      child: SingleChildScrollView(
+                        primary: false,
+                        padding: EdgeInsets.fromLTRB(
+                          kPageGutter,
+                          desktop ? 8 : 16,
+                          kPageGutter,
+                          desktop ? 32 : 24,
+                        ),
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              maxWidth: kContentMaxWidth,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                PageHeader(
+                                  title: tr(destination.label),
+                                  subtitle: _subtitle(destination),
                                 ),
-                                child: pages[destination],
-                              )
-                            : SingleChildScrollView(
-                                primary: false,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 24,
-                                ),
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 540,
-                                  ),
-                                  child: pages[destination],
-                                ),
-                              ),
+                                pages[destination]!,
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -467,12 +438,6 @@ class _HomeState extends State<_Home> {
       ],
     );
 
-    final desktop = switch (defaultTargetPlatform) {
-      TargetPlatform.windows ||
-      TargetPlatform.macOS ||
-      TargetPlatform.linux => true,
-      _ => false,
-    };
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -483,10 +448,22 @@ class _HomeState extends State<_Home> {
           ),
         ),
         if (desktop)
-          DesktopShell(selected: _selected, onSelected: _select, body: body)
+          DesktopShell(
+            selected: _selected,
+            onSelected: _select,
+            body: body,
+            railCentered: widget.railCentered,
+          )
         else
           MobileShell(selected: _selected, onSelected: _select, body: body),
       ],
     );
   }
 }
+
+String? _subtitle(Destination destination) => switch (destination) {
+  Destination.video => tr('Вставте посилання, оберіть фрагмент і формат.'),
+  Destination.audio => tr('Збережіть звукову доріжку з відео чи аудіо.'),
+  Destination.library => tr('Історія експорту та плейлисти.'),
+  Destination.settings => null,
+};

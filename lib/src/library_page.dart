@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'l10n.dart';
 import 'library.dart';
+import 'theme.dart';
+import 'ui.dart';
 
 class LettTubeLibraryPage extends StatelessWidget {
   const LettTubeLibraryPage({
@@ -18,56 +21,79 @@ class LettTubeLibraryPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: store,
-      builder: (context, _) => ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (store.accountId != null)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(switch (store.syncState) {
-                LibrarySyncState.local => 'Бібліотека на пристрої',
-                LibrarySyncState.syncing => 'Синхронізація бібліотеки…',
-                LibrarySyncState.synced => 'Бібліотеку синхронізовано',
-                LibrarySyncState.waiting => 'Очікує на синхронізацію',
-              }),
-              trailing: IconButton(
-                onPressed: store.syncState == LibrarySyncState.syncing
-                    ? null
-                    : store.sync,
-                tooltip: 'Синхронізувати бібліотеку',
-                icon: const Icon(Icons.sync),
+      builder: (context, _) {
+        final lt = context.lt;
+        final exports = store.exports;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (store.accountId != null) ...[
+              Card(
+                child: ListTile(
+                  leading: Icon(switch (store.syncState) {
+                    LibrarySyncState.synced => Icons.cloud_done_rounded,
+                    LibrarySyncState.syncing => Icons.cloud_sync_rounded,
+                    LibrarySyncState.waiting => Icons.cloud_queue_rounded,
+                    LibrarySyncState.local => Icons.phone_android_rounded,
+                  }, color: lt.accent),
+                  title: Text(switch (store.syncState) {
+                    LibrarySyncState.local => tr('Бібліотека на пристрої'),
+                    LibrarySyncState.syncing => tr('Синхронізація бібліотеки…'),
+                    LibrarySyncState.synced => tr('Бібліотеку синхронізовано'),
+                    LibrarySyncState.waiting => tr('Очікує на синхронізацію'),
+                  }),
+                  subtitle: const Text('Синхронізація через LettID'),
+                  trailing: _EdgeIconButton(
+                    onPressed: store.syncState == LibrarySyncState.syncing
+                        ? null
+                        : store.sync,
+                    tooltip: tr('Синхронізувати бібліотеку'),
+                    icon: Icons.sync_rounded,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+            ],
+            SectionLabel('Історія експорту', first: store.accountId == null),
+            if (exports.isEmpty)
+              _EmptyCard(
+                icon: Icons.download_rounded,
+                text: tr('Збережених експортів поки немає.'),
+              )
+            else
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    for (final (index, item) in exports.indexed) ...[
+                      if (index > 0) const Divider(indent: 56),
+                      _exportTile(context, item),
+                    ],
+                  ],
+                ),
+              ),
+            SectionLabel(
+              tr('Плейлисти'),
+              action: _EdgeIconButton(
+                tooltip: tr('Створити плейлист'),
+                icon: Icons.playlist_add_rounded,
+                onPressed: () => _editName(context),
               ),
             ),
-          _heading(context, 'Історія експорту'),
-          if (store.exports.isEmpty)
-            const ListTile(title: Text('Збережених експортів поки немає.')),
-          for (final item in store.exports) _exportTile(context, item),
-          const SizedBox(height: 16),
-          _heading(
-            context,
-            'Плейлисти',
-            action: IconButton(
-              tooltip: 'Створити плейлист',
-              icon: const Icon(Icons.playlist_add),
-              onPressed: () => _editName(context),
-            ),
-          ),
-          if (store.playlists.isEmpty)
-            const ListTile(title: Text('Плейлистів поки немає.')),
-          for (final playlist in store.playlists) _playlist(context, playlist),
-        ],
-      ),
+            if (store.playlists.isEmpty)
+              _EmptyCard(
+                icon: Icons.queue_music_rounded,
+                text: tr('Плейлистів поки немає.'),
+              ),
+            for (final (index, playlist) in store.playlists.indexed) ...[
+              if (index > 0) const SizedBox(height: 10),
+              _playlist(context, playlist),
+            ],
+          ],
+        );
+      },
     );
   }
-
-  Widget _heading(BuildContext context, String title, {Widget? action}) => Row(
-    children: [
-      Expanded(
-        child: Text(title, style: Theme.of(context).textTheme.titleLarge),
-      ),
-      ?action,
-    ],
-  );
 
   Widget _exportTile(BuildContext context, LibraryExport item) {
     final path = item.localPath;
@@ -75,20 +101,21 @@ class LettTubeLibraryPage extends StatelessWidget {
     final formats = MaterialLocalizations.of(context);
     return ListTile(
       leading: const Icon(Icons.file_download_outlined),
-      title: Text(item.title),
+      title: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Text(formats.formatShortDate(item.exportedAt)),
-      trailing: Wrap(
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           if (path != null)
-            IconButton(
-              tooltip: 'Відкрити файл',
-              icon: const Icon(Icons.folder_open),
+            _EdgeIconButton(
+              tooltip: tr('Відкрити файл'),
+              icon: Icons.folder_open_rounded,
               onPressed: () => _perform(context, () => onOpenLocalFile(path)),
             ),
           if (url != null)
-            IconButton(
-              tooltip: 'Відкрити посилання в LettTube',
-              icon: const Icon(Icons.link),
+            _EdgeIconButton(
+              tooltip: tr('Відкрити посилання в LettTube'),
+              icon: Icons.link_rounded,
               onPressed: () => _perform(context, () => onOpenLink(url)),
             ),
         ],
@@ -97,11 +124,14 @@ class LettTubeLibraryPage extends StatelessWidget {
   }
 
   Widget _playlist(BuildContext context, LibraryPlaylist playlist) {
+    final count = playlist.links.length;
     return Card(
       key: ValueKey((store.accountId, playlist.id)),
+      clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
-        leading: const Icon(Icons.playlist_play),
+        leading: const Icon(Icons.playlist_play_rounded),
         title: Text(playlist.name),
+        subtitle: Text(count == 0 ? tr('Порожній') : trLinkCount(count)),
         children: [
           for (final link in playlist.links)
             ListTile(
@@ -114,33 +144,37 @@ class LettTubeLibraryPage extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
               onTap: () => _perform(context, () => onOpenLink(link.url)),
-              trailing: IconButton(
-                tooltip: 'Видалити посилання',
-                icon: const Icon(Icons.close),
+              trailing: _EdgeIconButton(
+                tooltip: tr('Видалити посилання'),
+                icon: Icons.close_rounded,
                 onPressed: () => _perform(
                   context,
                   () => store.removeLink(playlist.id, link.id),
                 ),
               ),
             ),
-          Wrap(
-            children: [
-              TextButton.icon(
-                onPressed: () => _addLink(context, playlist),
-                icon: const Icon(Icons.add_link),
-                label: const Text('Додати посилання'),
-              ),
-              IconButton(
-                tooltip: 'Перейменувати плейлист',
-                onPressed: () => _editName(context, playlist: playlist),
-                icon: const Icon(Icons.edit_outlined),
-              ),
-              IconButton(
-                tooltip: 'Видалити плейлист',
-                onPressed: () => _deletePlaylist(context, playlist),
-                icon: const Icon(Icons.delete_outline),
-              ),
-            ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, kCardInset - 8, 8),
+            child: Row(
+              children: [
+                TextButton.icon(
+                  onPressed: () => _addLink(context, playlist),
+                  icon: const Icon(Icons.add_link_rounded),
+                  label: const Text('Додати посилання'),
+                ),
+                const Spacer(),
+                IconButton(
+                  tooltip: tr('Перейменувати плейлист'),
+                  onPressed: () => _editName(context, playlist: playlist),
+                  icon: const Icon(Icons.edit_outlined),
+                ),
+                IconButton(
+                  tooltip: tr('Видалити плейлист'),
+                  onPressed: () => _deletePlaylist(context, playlist),
+                  icon: const Icon(Icons.delete_outline_rounded),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -155,8 +189,10 @@ class LettTubeLibraryPage extends StatelessWidget {
     final values = await showDialog<List<String>>(
       context: context,
       builder: (_) => _LibraryFields(
-        title: playlist == null ? 'Новий плейлист' : 'Перейменувати плейлист',
-        label: 'Назва',
+        title: playlist == null
+            ? tr('Новий плейлист')
+            : tr('Перейменувати плейлист'),
+        label: tr('Назва'),
         initial: playlist?.name,
       ),
     );
@@ -176,10 +212,10 @@ class LettTubeLibraryPage extends StatelessWidget {
     final account = store.accountId;
     final values = await showDialog<List<String>>(
       context: context,
-      builder: (_) => const _LibraryFields(
-        title: 'Додати посилання',
-        label: 'Посилання',
-        additionalLabel: 'Назва (необов’язково)',
+      builder: (_) => _LibraryFields(
+        title: tr('Додати посилання'),
+        label: tr('Посилання'),
+        additionalLabel: tr('Назва (необов’язково)'),
       ),
     );
     if (!context.mounted || values == null || account != store.accountId) {
@@ -229,7 +265,7 @@ class LettTubeLibraryPage extends StatelessWidget {
     } on FormatException catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+            .showSnackBar(SnackBar(content: Text(tr(error.message))));
       }
     } on Exception {
       if (context.mounted) {
@@ -294,15 +330,17 @@ class _LibraryFieldsState extends State<_LibraryFields> {
               keyboardType: extra == null ? null : TextInputType.url,
               onFieldSubmitted: extra == null ? (_) => _save() : null,
               validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Заповніть поле.'
+                  ? tr('Заповніть поле.')
                   : null,
             ),
-            if (extra != null)
+            if (extra != null) ...[
+              const SizedBox(height: 12),
               TextFormField(
                 controller: _extra,
                 decoration: InputDecoration(labelText: extra),
                 onFieldSubmitted: (_) => _save(),
               ),
+            ],
           ],
         ),
       ),
@@ -315,4 +353,56 @@ class _LibraryFieldsState extends State<_LibraryFields> {
       ],
     );
   }
+}
+
+class _EmptyCard extends StatelessWidget {
+  const _EmptyCard({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final lt = context.lt;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: kCardInset,
+          vertical: 18,
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: lt.quiet),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Text(text, style: TextStyle(color: lt.dim)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Icon button whose glyph ends on the right content line (UI_RULES §1).
+class _EdgeIconButton extends StatelessWidget {
+  const _EdgeIconButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tooltip,
+    onPressed: onPressed,
+    icon: Icon(icon, size: 22),
+    visualDensity: VisualDensity.compact,
+    constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+    padding: EdgeInsets.zero,
+  );
 }
