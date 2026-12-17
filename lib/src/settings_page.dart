@@ -46,6 +46,7 @@ class LettTubeSettingsPage extends StatelessWidget {
   final ValueChanged<bool>? onRailCenteredChanged;
 
   static const _themeNames = {
+    ThemeMode.system: 'Системна',
     ThemeMode.light: 'Світла',
     ThemeMode.dark: 'Темна',
   };
@@ -67,11 +68,6 @@ class LettTubeSettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final lt = context.lt;
     final folder = downloadsFolder;
-    // Only light and dark are offered; "system" (the default before a choice)
-    // highlights whichever of the two is showing now.
-    final activeTheme = theme == ThemeMode.system
-        ? (lt.isLight ? ThemeMode.light : ThemeMode.dark)
-        : theme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -84,7 +80,7 @@ class LettTubeSettingsPage extends StatelessWidget {
                 child: _ThemeTile(
                   mode: mode,
                   label: tr(_themeNames[mode]!),
-                  selected: activeTheme == mode,
+                  selected: theme == mode,
                   onTap: () {
                     LettTubeHaptics.tap();
                     onThemeChanged(mode);
@@ -348,9 +344,21 @@ class _ThemeTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lt = context.lt;
-    final preview = _preview(
-      mode == ThemeMode.light ? LettTubeColors.light : LettTubeColors.dark,
-    );
+    final preview = switch (mode) {
+      ThemeMode.light => _preview(LettTubeColors.light),
+      ThemeMode.dark => _preview(LettTubeColors.dark),
+      // Follows the device: half light, half dark.
+      ThemeMode.system => ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: ColoredBox(color: LettTubeColors.light.ground)),
+            Expanded(child: ColoredBox(color: LettTubeColors.dark.ground)),
+          ],
+        ),
+      ),
+    };
     return Semantics(
       button: true,
       selected: selected,

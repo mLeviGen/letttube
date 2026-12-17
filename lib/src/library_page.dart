@@ -42,7 +42,7 @@ class LettTubeLibraryPage extends StatelessWidget {
                     LibrarySyncState.synced => tr('Бібліотеку синхронізовано'),
                     LibrarySyncState.waiting => tr('Очікує на синхронізацію'),
                   }),
-                  subtitle: const Text('Синхронізація через LettID'),
+                  subtitle: Text(tr('Синхронізація через LettID')),
                   trailing: _EdgeIconButton(
                     onPressed: store.syncState == LibrarySyncState.syncing
                         ? null
@@ -54,7 +54,10 @@ class LettTubeLibraryPage extends StatelessWidget {
               ),
               const SizedBox(height: 4),
             ],
-            SectionLabel('Історія експорту', first: store.accountId == null),
+            SectionLabel(
+              tr('Історія експорту'),
+              first: store.accountId == null,
+            ),
             if (exports.isEmpty)
               _EmptyCard(
                 icon: Icons.download_rounded,
@@ -160,7 +163,7 @@ class LettTubeLibraryPage extends StatelessWidget {
                 TextButton.icon(
                   onPressed: () => _addLink(context, playlist),
                   icon: const Icon(Icons.add_link_rounded),
-                  label: const Text('Додати посилання'),
+                  label: Text(tr('Додати посилання')),
                 ),
                 const Spacer(),
                 IconButton(
@@ -236,16 +239,16 @@ class LettTubeLibraryPage extends StatelessWidget {
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: const Text('Видалити плейлист?'),
+        title: Text(tr('Видалити плейлист?')),
         content: Text(playlist.name),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Скасувати'),
+            child: Text(tr('Скасувати')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Видалити'),
+            child: Text(tr('Видалити')),
           ),
         ],
       ),
@@ -269,9 +272,9 @@ class LettTubeLibraryPage extends StatelessWidget {
       }
     } on Exception {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Не вдалося виконати дію.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(tr('Не вдалося виконати дію.'))));
       }
     }
   }
@@ -347,9 +350,9 @@ class _LibraryFieldsState extends State<_LibraryFields> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Скасувати'),
+          child: Text(tr('Скасувати')),
         ),
-        FilledButton(onPressed: _save, child: const Text('Зберегти')),
+        FilledButton(onPressed: _save, child: Text(tr('Зберегти'))),
       ],
     );
   }

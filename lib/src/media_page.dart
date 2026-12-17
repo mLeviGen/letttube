@@ -386,14 +386,14 @@ class MediaPageState extends State<MediaPage> {
             runSpacing: gap,
             children: [
               for (final control in [
-                _choice('Формат', _format, {
+                _choice(tr('Формат'), _format, {
                   for (final item in ExportFormat.values.where(
                     (item) => item.isVideo == video,
                   ))
                     item: tr(item.label),
                 }, (value) => _format = value),
                 if (video) ...[
-                  _choice('Висота відео', _height, {
+                  _choice(tr('Висота відео'), _height, {
                     0: tr('Як у джерелі'),
                     360: '360p',
                     480: '480p',
@@ -402,12 +402,12 @@ class MediaPageState extends State<MediaPage> {
                     1440: '1440p',
                     2160: '2160p',
                   }, (value) => _height = value),
-                  _choice('Якість відео', _quality, {
+                  _choice(tr('Якість відео'), _quality, {
                     for (final item in VideoQuality.values)
                       item: tr(item.label),
                   }, (value) => _quality = value),
                   if (_quality == VideoQuality.bitrate)
-                    _choice('Бітрейт відео', _videoKbps, {
+                    _choice(tr('Бітрейт відео'), _videoKbps, {
                       for (final rate in [
                         750,
                         1500,
@@ -421,14 +421,14 @@ class MediaPageState extends State<MediaPage> {
                     }, (value) => _videoKbps = value),
                 ],
                 if (!_mute && _format != ExportFormat.wav)
-                  _choice('Бітрейт аудіо', _audioKbps, {
+                  _choice(tr('Бітрейт аудіо'), _audioKbps, {
                     for (final rate in [96, 128, 192, 256, 320])
                       rate: trKbps(rate),
                   }, (value) => _audioKbps = value),
                 if (video)
                   SwitchListTile(
                     contentPadding: const EdgeInsets.only(left: 4),
-                    title: const Text('Без звуку'),
+                    title: Text(tr('Без звуку')),
                     value: _mute,
                     onChanged: _downloading
                         ? null
@@ -448,7 +448,7 @@ class MediaPageState extends State<MediaPage> {
     children: [
       ListTile(
         leading: const Icon(Icons.movie_creation_outlined),
-        title: const Text('Формат'),
+        title: Text(tr('Формат')),
         trailing: Text(
           _androidFormat.label,
           style: TextStyle(color: context.lt.ink, fontWeight: FontWeight.w700),
@@ -458,7 +458,7 @@ class MediaPageState extends State<MediaPage> {
         const Divider(indent: 56),
         SwitchListTile(
           secondary: const Icon(Icons.volume_off_outlined),
-          title: const Text('Без звуку'),
+          title: Text(tr('Без звуку')),
           value: _mute,
           onChanged: _downloading
               ? null
@@ -604,9 +604,9 @@ class MediaPageState extends State<MediaPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (_canExport) ...[
-                        const SectionLabel('Фрагмент'),
+                        SectionLabel(tr('Фрагмент')),
                         Card(child: _trimSlider()),
-                        const SectionLabel('Експорт'),
+                        SectionLabel(tr('Експорт')),
                         Card(
                           child: widget.androidDownloader == null
                               ? _exportControls()
@@ -660,13 +660,13 @@ class MediaPageState extends State<MediaPage> {
                                   ? null
                                   : () => _download(request),
                               icon: const Icon(Icons.download_rounded),
-                              label: const Text('Завантажити'),
+                              label: Text(tr('Завантажити')),
                             ),
                           if (saved != null)
                             OutlinedButton.icon(
                               onPressed: () => _showFile(saved),
                               icon: const Icon(Icons.folder_open_rounded),
-                              label: const Text('Показати файл'),
+                              label: Text(tr('Показати файл')),
                             ),
                           if (widget.onOpenAudio case final openAudio?)
                             TextButton.icon(
@@ -679,7 +679,7 @@ class MediaPageState extends State<MediaPage> {
                                       AudioDraft(request.url, _trim, _duration),
                                     ),
                               icon: const Icon(Icons.graphic_eq_rounded),
-                              label: const Text('До аудіо'),
+                              label: Text(tr('До аудіо')),
                             ),
                         ],
                       ),

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:letttube_core/letttube_core.dart';
 import 'package:path_provider/path_provider.dart';
@@ -40,6 +41,13 @@ class AndroidDownloader {
     return _enqueue(() async {
       if (_disposed || generation != _probeGeneration) return null;
       try {
+        if (request.source == MediaSource.youtube) {
+          // YouTube reports the duration in its metadata, so there is no need
+          // to download the whole video (and a video whose streams cannot be
+          // fetched still gets a trim range).
+          final duration = await _youtubeDuration(request, generation);
+          if (duration != null) return duration;
+        }
         final source = await _stage(request, probeGeneration: generation);
         final milliseconds = await _channel.invokeMethod<int>('duration', {
           'path': source.file.path,
@@ -200,64 +208,98 @@ class AndroidDownloader {
     }
   }
 
-  Future<_StagedSource> _stageYouTube(
-    MediaRequest request,
-    Directory staging,
-    int? probeGeneration,
-  ) async {
-    final url = request.url;
-    final path = url.pathSegments;
-    final candidate = switch (path) {
+  static String? _youtubeId(Uri url) {
+    final candidate = switch (url.pathSegments) {
       ['watch'] => url.queryParameters['v'],
       ['shorts' || 'embed' || 'live', final id] => id,
       [final id] when url.host == 'youtu.be' => id,
       _ => null,
     };
-    if (candidate == null || !youtube.VideoId.validateVideoId(candidate)) {
+    return candidate != null && youtube.VideoId.validateVideoId(candidate)
+        ? candidate
+        : null;
+  }
+
+  Future<Duration?> _youtubeDuration(
+    MediaRequest request,
+    int probeGeneration,
+  ) async {
+    final id = _youtubeId(request.url);
+    if (id == null) return null;
+    final client = youtube.YoutubeExplode(httpClient: _YouTubeHttpClient());
+    try {
+      _checkProbe(probeGeneration);
+      _cancelProbe = client.close;
+      final video = await client.videos.get(id).timeout(_networkTimeout);
+      final duration = video.duration;
+      return duration == null || duration <= Duration.zero ? null : duration;
+    } on DownloadFailure {
+      rethrow;
+    } catch (error) {
+      debugPrint('LettTube YouTube metadata failed: ${error.runtimeType}');
+      return null;
+    } finally {
+      _cancelProbe = null;
+      client.close();
+    }
+  }
+
+  /// YouTube clients to try in turn: a video blocked for one client is often
+  /// still served to another.
+  static final _youtubeClients = [
+    youtube.YoutubeApiClient.androidSdkless,
+    youtube.YoutubeApiClient.android,
+    youtube.YoutubeApiClient.androidVr,
+    youtube.YoutubeApiClient.ios,
+  ];
+
+  Future<_StagedSource> _stageYouTube(
+    MediaRequest request,
+    Directory staging,
+    int? probeGeneration,
+  ) async {
+    final candidate = _youtubeId(request.url);
+    if (candidate == null) {
       throw const DownloadFailure(
         'Вкажіть посилання на окремий ролик YouTube.',
       );
     }
 
-    final client = youtube.YoutubeExplode(httpClient: _YouTubeHttpClient());
-    final youtube.StreamManifest manifest;
-    try {
-      _checkProbe(probeGeneration);
-      if (probeGeneration != null) _cancelProbe = client.close;
-      manifest = await client.videos.streamsClient
-          .getManifest(
-            candidate,
-            ytClients: [youtube.YoutubeApiClient.androidSdkless],
-            requireWatchPage: false,
-          )
-          .timeout(_networkTimeout);
-    } on TimeoutException {
-      rethrow;
-    } catch (_) {
+    youtube.StreamManifest? manifest;
+    for (final ytClient in _youtubeClients) {
+      final client = youtube.YoutubeExplode(httpClient: _YouTubeHttpClient());
+      try {
+        _checkProbe(probeGeneration);
+        if (probeGeneration != null) _cancelProbe = client.close;
+        final next = await client.videos.streamsClient
+            .getManifest(
+              candidate,
+              ytClients: [ytClient],
+              requireWatchPage: false,
+            )
+            .timeout(_networkTimeout);
+        if (_pickYouTubeStream(next, request.kind) != null) {
+          manifest = next;
+          break;
+        }
+      } on TimeoutException {
+        rethrow;
+      } on DownloadFailure {
+        rethrow;
+      } catch (error) {
+        debugPrint('LettTube YouTube client failed: ${error.runtimeType}');
+      } finally {
+        _cancelProbe = null;
+        client.close();
+      }
+    }
+    if (manifest == null) {
       throw const DownloadFailure(
         'YouTube не повернув доступний потік для цього ролика.',
       );
-    } finally {
-      _cancelProbe = null;
-      client.close();
     }
 
-    final muxed = manifest.muxed
-        .where(
-          (stream) =>
-              _isCompatibleYouTubeAudio(stream) &&
-              stream.videoCodec.startsWith('avc1'),
-        )
-        .sortByVideoQuality();
-    final audioOnly =
-        manifest.audioOnly
-            .where(_isCompatibleYouTubeAudio)
-            .where((stream) => stream.audioTrack?.audioIsDefault ?? true)
-            .toList()
-          ..sort((a, b) => b.bitrate.compareTo(a.bitrate));
-    final stream = request.kind == MediaKind.audio
-        ? audioOnly.firstOrNull ?? muxed.firstOrNull
-        : muxed.firstOrNull;
+    final stream = _pickYouTubeStream(manifest, request.kind);
     if (stream == null) {
       throw const DownloadFailure(
         'Для цього ролика YouTube немає сумісного потоку MP4 або AAC.',
@@ -271,6 +313,28 @@ class AndroidDownloader {
       youtubeId: candidate,
       expectedBytes: stream.size.totalBytes,
     );
+  }
+
+  static youtube.StreamInfo? _pickYouTubeStream(
+    youtube.StreamManifest manifest,
+    MediaKind kind,
+  ) {
+    final muxed = manifest.muxed
+        .where(
+          (stream) =>
+              _isCompatibleYouTubeAudio(stream) &&
+              stream.videoCodec.startsWith('avc1'),
+        )
+        .sortByVideoQuality();
+    final audioOnly =
+        manifest.audioOnly
+            .where(_isCompatibleYouTubeAudio)
+            .where((stream) => stream.audioTrack?.audioIsDefault ?? true)
+            .toList()
+          ..sort((a, b) => b.bitrate.compareTo(a.bitrate));
+    return kind == MediaKind.audio
+        ? audioOnly.firstOrNull ?? muxed.firstOrNull
+        : muxed.firstOrNull;
   }
 
   static bool _isCompatibleYouTubeAudio(youtube.AudioStreamInfo stream) =>
