@@ -201,7 +201,6 @@ class _LettTubeAppState extends State<LettTubeApp> {
       },
       home: _Home(
         downloader: _downloader,
-        defaultDownloadsFolder: const DesktopDownloader().downloadDirectory,
         customDownloadsFolder: _downloadFolder != null,
         onDownloadFolderChanged: _setDownloadFolder,
         railCentered: _railCentered,
@@ -242,7 +241,6 @@ class _Home extends StatefulWidget {
     required this.onLanguageChanged,
     required this.vibration,
     required this.onVibrationChanged,
-    required this.defaultDownloadsFolder,
     required this.customDownloadsFolder,
     required this.onDownloadFolderChanged,
     required this.railCentered,
@@ -261,7 +259,6 @@ class _Home extends StatefulWidget {
   final ValueChanged<String> onLanguageChanged;
   final String vibration;
   final ValueChanged<String> onVibrationChanged;
-  final Directory defaultDownloadsFolder;
   final bool customDownloadsFolder;
   final ValueChanged<String?> onDownloadFolderChanged;
   final bool railCentered;
@@ -317,6 +314,18 @@ class _HomeState extends State<_Home> {
     ], mode: ProcessStartMode.detached);
   }
 
+  /// The downloads folder, or null where it cannot be resolved. Never throw
+  /// from build: on Android there is no USERPROFILE, and an exception here
+  /// leaves the app on a blank screen.
+  Directory? _downloadsFolderOrNull() {
+    if (!DesktopDownloader.isAvailable) return null;
+    try {
+      return widget.downloader.downloadDirectory;
+    } on DownloadFailure {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final duration = LettTubeMotion.durationOf(context, LettTubeMotion.normal);
@@ -362,9 +371,7 @@ class _HomeState extends State<_Home> {
         onLanguageChanged: widget.onLanguageChanged,
         vibration: widget.vibration,
         onVibrationChanged: widget.onVibrationChanged,
-        downloadsFolder: desktop && DesktopDownloader.isAvailable
-            ? widget.downloader.downloadDirectory
-            : null,
+        downloadsFolder: desktop ? _downloadsFolderOrNull() : null,
         customDownloadsFolder: widget.customDownloadsFolder,
         onDownloadFolderChanged: widget.onDownloadFolderChanged,
         railCentered: desktop ? widget.railCentered : null,
